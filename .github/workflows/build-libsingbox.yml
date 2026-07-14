@@ -1,0 +1,102 @@
+name: Build libsingbox (Shared Library)
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'cmd/libsingbox/**'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build libsingbox.so
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            goarch: amd64
+            cc: gcc
+          - arch: arm64
+            goarch: arm64
+            cc: aarch64-linux-gnu-gcc
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ~1.25.1
+
+      - name: Install cross-compiler (arm64)
+        if: matrix.arch == 'arm64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+
+      - name: Read version
+        id: version
+        run: |
+          VERSION=$(go run ./cmd/internal/read_tag)
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Build shared library
+        env:
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: 1
+          CC: ${{ matrix.cc }}
+        run: |
+          TAGS="with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_ccm,with_ocm,with_cloudflared,with_usbip"
+          mkdir -p output
+          go build -v -buildmode=c-shared \
+            -tags "$TAGS" \
+            -trimpath \
+            -ldflags "-s -w -buildid=" \
+            -o "output/libsingbox-${{ matrix.arch }}.so" \
+            ./cmd/libsingbox
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: libsingbox-${{ matrix.arch }}
+          path: output/libsingbox-${{ matrix.arch }}.so
+
+  release:
+    name: Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v7
+        with:
+          path: artifacts
+
+      - name: Prepare release files
+        run: |
+          mkdir -p release
+          cp artifacts/libsingbox-amd64/libsingbox-amd64.so release/sbx-amd64.so
+          cp artifacts/libsingbox-arm64/libsingbox-arm64.so release/sbx-arm64.so
+          ls -lh release/
+
+      - name: Create Release
+        uses: ncipollo/release-action@v1
+        with:
+          artifacts: "release/*.so"
+          tag: "libsingbox-${{ github.sha }}"
+          name: "libsingbox ${{ github.sha }}"
+          token: ${{ secrets.GITHUB_TOKEN }}
+          allowUpdates: true
+          replacesArtifacts: true
+          body: |
+            libsingbox shared library for JNA integration.
+            Built from official sing-box with C-exported StartSingBox/StopSingBox.
