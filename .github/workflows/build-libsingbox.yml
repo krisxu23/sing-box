@@ -2,7 +2,7 @@ name: Build libsingbox (Shared Library)
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, testing ]
     paths:
       - 'cmd/libsingbox/**'
       - 'go.mod'
@@ -92,11 +92,12 @@ jobs:
         uses: ncipollo/release-action@v1
         with:
           artifacts: "release/*.so"
-          tag: "libsingbox-${{ github.sha }}"
-          name: "libsingbox ${{ github.sha }}"
+          tag: "libsingbox-latest"
+          name: "libsingbox latest"
           token: ${{ secrets.GITHUB_TOKEN }}
           allowUpdates: true
           replacesArtifacts: true
           body: |
             libsingbox shared library for JNA integration.
-            Built from official sing-box with C-exported StartSingBox/StopSingBox.
+            Built from official sing-box 1.13.14 with C-exported StartSingBox/StopSingBox.
+            Download URL: https://github.com/krisxu23/sing-box/releases/download/libsingbox-latest/sbx-{arch}.so
